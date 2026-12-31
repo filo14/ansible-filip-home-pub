@@ -1,0 +1,33 @@
+services:
+  app:
+    build: ./source
+    container_name: recutask
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    # LAN Caddy and VPS Caddy connect directly through separate interfaces.
+    ports:
+      - "{{ ansible_host }}:{{ docker_apps.recutask.vmport }}:3000"
+      - "{{ recutask_tailnet_ip.stdout | trim }}:{{ docker_apps.recutask.vmport }}:3000"
+    environment:
+      DB_PATH: /data/recutask.sqlite
+      COOKIE_SECURE: "true"
+      PUBLIC_ORIGINS: "https://recutask.{{ services_domain }},https://recutask.{{ public_domain }}"
+      # Only the two Caddy hosts may supply the client IP and HTTPS scheme.
+      TRUST_PROXY: "{{ hostvars['caddy']['ansible_host'] }},{{ recutask_vps_address.stdout.split()[0] }}"
+    volumes:
+      - ./data:/data
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

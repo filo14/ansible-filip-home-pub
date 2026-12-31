@@ -1,0 +1,201 @@
+- name: Ensure Wings directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - /etc/pelican
+    - /run/wings
+    - "{{ pelican_wings_base }}"
+  become: true
+
+- name: Download Wings binary
+  ansible.builtin.get_url:
+    url: "{{ pelican_wings_download_url }}"
+    dest: /usr/local/bin/wings
+    mode: '0755'
+    force: false
+  become: true
+
+- name: Deploy Wings systemd unit
+  ansible.builtin.template:
+    src: templates/wings.service.j2
+    dest: /etc/systemd/system/wings.service
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Restart Wings
+
+- name: Check if Pelican admin user exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_db
+      - mariadb
+      - -uroot
+      - "-p{{ pelican_db_root_password }}"
+      - pelican
+      - -N
+      - -e
+      - "SELECT COUNT(*) FROM users WHERE email = '{{ admin_email }}'"
+  register: pelican_admin_exists
+  changed_when: false
+  become: true
+
+- name: Create Pelican admin user
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_panel
+      - php
+      - artisan
+      - p:user:make
+      - "--email={{ admin_email }}"
+      - "--username={{ default_user }}"
+      - "--password={{ pelican_admin_password }}"
+      - "--admin=1"
+      - "--no-interaction"
+  register: pelican_user_created
+  changed_when: "'UUID' in pelican_user_created.stdout"
+  become: true
+  when: pelican_admin_exists.stdout | trim == '0'
+
+- name: Check if Pelican node exists
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_db
+      - mariadb
+      - -uroot
+      - "-p{{ pelican_db_root_password }}"
+      - pelican
+      - -N
+      - -e
+      - "SELECT COUNT(*) FROM nodes WHERE name = '{{ pelican_node_name }}'"
+  register: pelican_node_exists
+  changed_when: false
+  become: true
+
+- name: Create Pelican node
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_panel
+      - php
+      - artisan
+      - p:node:make
+      - "--name={{ pelican_node_name }}"
+      - "--description={{ pelican_node_description }}"
+      - "--fqdn=wings.{{ services_domain }}"
+      - "--public=0"
+      - "--scheme=https"
+      - "--proxy=1"
+      - "--maintenance=0"
+      - "--maxMemory=0"
+      - "--overallocateMemory=-1"
+      - "--maxDisk=0"
+      - "--overallocateDisk=-1"
+      - "--maxCpu=0"
+      - "--overallocateCpu=-1"
+      - "--uploadSize={{ pelican_wings_upload_size }}"
+      - "--daemonListeningPort={{ pelican_wings_daemon_listen }}"
+      - "--daemonConnectingPort={{ pelican_wings_daemon_connect }}"
+      - "--daemonSFTPPort={{ pelican_wings_sftp_port }}"
+      - "--daemonBase={{ pelican_wings_base }}"
+  register: pelican_node_created
+  changed_when: "'Successfully created a new node' in pelican_node_created.stdout"
+  become: true
+  when: pelican_node_exists.stdout | trim == '0'
+
+- name: Get Pelican node id
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_db
+      - mariadb
+      - -uroot
+      - "-p{{ pelican_db_root_password }}"
+      - pelican
+      - -N
+      - -e
+      - "SELECT id FROM nodes WHERE name = '{{ pelican_node_name }}'"
+  register: pelican_node_id
+  changed_when: false
+  become: true
+
+- name: Set Pelican node id fact
+  ansible.builtin.set_fact:
+    pelican_node_id: "{{ pelican_node_id.stdout | trim }}"
+
+- name: Ensure Pelican node matches desired configuration
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_db
+      - mariadb
+      - -uroot
+      - "-p{{ pelican_db_root_password }}"
+      - pelican
+      - -e
+      - >-
+        UPDATE nodes SET
+        fqdn = 'wings.{{ services_domain }}',
+        scheme = 'https',
+        behind_proxy = 1,
+        daemon_listen = {{ pelican_wings_daemon_listen }},
+        daemon_connect = {{ pelican_wings_daemon_connect }}
+        WHERE id = {{ pelican_node_id }}
+  changed_when: false
+  become: true
+
+- name: Fetch Wings configuration from Panel
+  ansible.builtin.command:
+    argv:
+      - docker
+      - exec
+      - pelican_panel
+      - php
+      - artisan
+      - p:node:configuration
+      - "{{ pelican_node_id }}"
+      - "--format=yaml"
+  register: pelican_wings_config
+  changed_when: false
+  become: true
+
+- name: Deploy Wings configuration
+  ansible.builtin.copy:
+    content: "{{ pelican_wings_config.stdout | regex_replace('remote:.*', 'remote: http://127.0.0.1:' ~ docker_apps.pelican.vmport) ~ '\n' }}"
+    dest: /etc/pelican/config.yml
+    owner: root
+    group: root
+    mode: '0600'
+  become: true
+  notify: Restart Wings
+
+- name: Allow the Panel origin for Wings WebSockets
+  ansible.builtin.blockinfile:
+    path: /etc/pelican/config.yml
+    marker: "# {mark} ANSIBLE MANAGED allowed_origins"
+    block: |
+      allowed_origins:
+        - https://pelican.{{ services_domain }}
+  become: true
+  notify: Restart Wings
+
+- name: Enable and start Wings
+  ansible.builtin.systemd:
+    name: wings
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true

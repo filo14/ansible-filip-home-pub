@@ -1,0 +1,6 @@
+- name: Restart frps
+  ansible.builtin.systemd:
+    name: frps
+    state: restarted
+    daemon_reload: true
+  become: true

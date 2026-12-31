@@ -1,0 +1,34 @@
+#!/bin/bash
+
+if [ -f /root/.bootstrapped ]; then
+    exit 0
+fi
+
+# Install sudo if on Debian (extend for other distros please)
+if command -v apt-get >/dev/null; then
+    apt-get update
+    apt-get install -y sudo
+fi
+
+# Create user if not exists
+if ! id -u {{ default_user }} >/dev/null 2>&1; then
+    useradd -m -s /bin/bash {{ default_user }}
+    echo "User {{ default_user }} created."
+fi
+
+# Setup SSH directory
+mkdir -p /home/{{ default_user }}/.ssh
+echo "{{ lookup('file', 'pub_keys/admin@home.pub') }}" > /home/{{ default_user }}/.ssh/authorized_keys
+
+# Set permissions
+chown -R {{ default_user }}:{{ default_user }} /home/{{ default_user }}/.ssh
+chmod 700 /home/{{ default_user }}/.ssh
+chmod 600 /home/{{ default_user }}/.ssh/authorized_keys
+
+# Setup Passwordless Sudo
+mkdir -p /etc/sudoers.d
+echo "{{ default_user }} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/{{ default_user }}
+chmod 0440 /etc/sudoers.d/{{ default_user }}
+
+touch /root/.bootstrapped
+echo "BOOTSTRAP_COMPLETE"

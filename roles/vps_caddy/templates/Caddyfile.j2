@@ -1,0 +1,17 @@
+# Managed by Ansible (roles/vps_caddy).
+#
+# Public entry point on the VPS. Each site terminates TLS with an automatic
+# Let's Encrypt certificate (public_domain must resolve to this VPS) and
+# reverse-proxies to home-vm over the Tailscale tunnel.
+#
+# Only the apps listed in vps_caddy_apps are exposed publicly.
+
+{
+    email {{ caddy_vps_admin_email }}
+}
+
+{% for name in vps_caddy_apps %}
+{{ name }}.{{ public_domain }} {
+    reverse_proxy {{ tailscale_home_vm_name }}:{{ hostvars['home-vm']['docker_apps'][name].vmport }}
+}
+{% endfor %}

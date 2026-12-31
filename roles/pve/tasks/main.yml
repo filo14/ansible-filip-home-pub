@@ -1,0 +1,294 @@
+- name: Ensure required packages are installed
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    update_cache: true
+  loop: "{{ required_packages }}"
+
+- name: Create all containers defined in inventory
+  community.proxmox.proxmox:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    vmid: "{{ item.value.id }}"
+    hostname: "{{ item.key }}"
+
+    cores: "{{ item.value.cores }}"
+    memory: "{{ item.value.ram }}"
+    disk: "{{ defaults.storage }}:{{ item.value.disk_size }}"
+    netif:
+      net0: "name=eth0,bridge=vmbr0,ip={{ item.value.ip }}/24,gw={{ local_gateway }}"
+
+    node: "{{ inventory_hostname }}"
+    ostemplate: "{{ defaults.lxc_image }}"
+    pubkey: "{{ lookup('file', 'pub_keys/admin@home.pub') }}"
+    # --- Stored in vault
+    password: "{{ default_password }}"
+    # ---
+    storage: "{{ defaults.storage }}"
+
+    mount_volumes: "{{ item.value.mount_volumes | default([]) }}"
+    unprivileged: "{{ item.value.unprivileged | default(omit) }}"
+    features: "{{ item.value.features | default(omit) }}"
+
+    onboot: true
+
+    update: true
+    state: present
+  loop: "{{ containers | dict2items | default([]) }}"
+  tags: containers
+
+- name: Start all containers
+  community.proxmox.proxmox:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    vmid: "{{ item.value.id }}"
+    node: "{{ inventory_hostname }}"
+    state: started
+  loop: "{{ containers | dict2items | default([]) }}"
+  tags: containers
+
+- name: Run bootstrap script inside containers
+  ansible.builtin.command: |
+    pct exec {{ item.value.id }} -- bash -c '{{ lookup("template", "templates/bootstrap-container.sh.j2") }}'
+  register: pve_bootstrap_result
+  loop: "{{ containers | dict2items | default([]) }}"
+  changed_when: "'BOOTSTRAP_COMPLETE' in pve_bootstrap_result.stdout"
+  tags: containers
+
+- name: Ensure Proxmox snippets directory exists
+  ansible.builtin.file:
+    path: /var/lib/vz/snippets
+    state: directory
+    mode: '0755'
+  tags: vms
+
+- name: Upload user Cloud-Init snippets to Proxmox
+  ansible.builtin.template:
+    src: templates/user-ci.yml.j2
+    dest: "/var/lib/vz/snippets/user-ci-{{ item.key }}.yml"
+    mode: '0644'
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+- name: Upload network Cloud-Init snippets to Proxmox
+  ansible.builtin.template:
+    src: templates/network-ci.yml.j2
+    dest: "/var/lib/vz/snippets/network-ci-{{ item.key }}.yml"
+    mode: '0644'
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+- name: Ensure cloud image directory exists
+  ansible.builtin.file:
+    path: "{{ defaults.vm_image_path | dirname }}"
+    state: directory
+    mode: '0755'
+  tags: vms
+
+- name: Check if Debian cloud image is already downloaded
+  ansible.builtin.stat:
+    path: "{{ defaults.vm_image_path }}"
+  register: pve_vm_image_stat
+  tags: vms
+
+- name: Download standard Debian cloud image
+  ansible.builtin.get_url:
+    url: "{{ defaults.vm_image_url }}"
+    dest: "{{ defaults.vm_image_path }}"
+    mode: '0644'
+    timeout: 300
+  when: not pve_vm_image_stat.stat.exists
+  tags: vms
+
+- name: Create VM template base
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    node: "{{ inventory_hostname }}"
+    vmid: "{{ defaults.vm_template_id }}"
+    name: "{{ defaults.vm_template_name }}"
+    memory: 2048
+    cores: 2
+    ostype: l26
+    scsihw: virtio-scsi-single
+    net:
+      net0: "virtio,bridge=vmbr0"
+    ide:
+      ide2: "{{ defaults.storage }}:cloudinit"
+    state: present
+  tags: vms
+
+- name: Import Debian cloud image into template disk
+  community.proxmox.proxmox_disk:
+    api_host: "{{ ansible_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    vmid: "{{ defaults.vm_template_id }}"
+    disk: scsi0
+    storage: "{{ defaults.storage }}"
+    import_from: "local:import/{{ defaults.vm_image_path | basename }}"
+    state: present
+    timeout: 900
+  tags: vms
+
+- name: Convert VM template base to a template
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    node: "{{ inventory_hostname }}"
+    vmid: "{{ defaults.vm_template_id }}"
+    name: "{{ defaults.vm_template_name }}"
+    state: template
+  tags: vms
+
+- name: Clone VM from Template
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+    node: "{{ inventory_hostname }}"
+
+    vmid: "{{ defaults.vm_template_id }}"
+    newid: "{{ item.value.id }}"
+    name: "{{ item.key }}"
+
+    clone: "{{ defaults.vm_template_name }}"
+    full: true
+    citype: nocloud
+
+    state: present
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+- name: Update VM configuration with settings
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+    node: "{{ inventory_hostname }}"
+
+    name: "{{ item.key }}"
+
+    update: true
+
+    memory: "{{ item.value.ram }}"
+    cores: "{{ item.value.cores }}"
+    cicustom: "user=local:snippets/user-ci-{{ item.key }}.yml,network=local:snippets/network-ci-{{ item.key }}.yml"
+    citype: nocloud
+
+    onboot: true
+  loop: "{{ vms | dict2items | default([]) }}"
+  changed_when: false
+  tags: vms
+
+- name: Get VM status for GPU passthrough
+  community.proxmox.proxmox_vm_info:
+    api_host: "{{ ansible_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    vmid: "{{ item.value.id }}"
+  loop: "{{ vms | dict2items | selectattr('value.igpu_pci', 'defined') | list }}"
+  register: pve_gpu_vm_status
+  tags: vms
+
+- name: Attach iGPU to stopped VMs
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    node: "{{ inventory_hostname }}"
+    vmid: "{{ item.item.value.id }}"
+    name: "{{ item.item.key }}"
+    update: true
+    hostpci:
+      hostpci0: "host={{ item.item.value.igpu_pci }}"
+  loop: "{{ pve_gpu_vm_status.results }}"
+  when: item.proxmox_vms[0].status == 'stopped'
+  tags: vms
+
+- name: Resize VM disks to desired size
+  community.proxmox.proxmox_disk:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    name: "{{ item.key }}"
+
+    disk: scsi0
+    size: "{{ item.value.disk_size }}G"
+    state: resized
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+
+- name: Enable Discard/TRIM on VM system disks
+  community.proxmox.proxmox_disk:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    vmid: "{{ item.value.id }}"
+    disk: scsi0
+
+    discard: "on"
+    iothread: true
+    create: disabled
+    state: present
+
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+
+- name: Start all VMs
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    vmid: "{{ item.value.id }}"
+    node: "{{ inventory_hostname }}"
+    state: started
+  loop: "{{ vms | dict2items | default([]) }}"
+  tags: vms
+
+- name: Ensure VMs are reachable via SSH
+  ansible.builtin.wait_for:
+    host: "{{ item.value.ip }}"
+    port: 22
+    timeout: 300
+    state: started
+  loop: "{{ vms | dict2items | default([]) }}"
+  delegate_to: localhost
+  tags: vms

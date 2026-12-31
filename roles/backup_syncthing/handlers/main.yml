@@ -1,0 +1,6 @@
+- name: Restart syncthing-backup
+  ansible.builtin.systemd:
+    name: syncthing-backup
+    state: restarted
+    daemon_reload: true
+  become: true

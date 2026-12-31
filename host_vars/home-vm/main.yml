@@ -1,0 +1,65 @@
+# Settings specific to home-vm. Which apps run here is a list; how each app is
+# deployed (ports, homepage metadata, database details) lives in the catalog:
+# group_vars/docker_hosts.yml.
+
+timezone: Europe/Vienna
+data_dir: /data
+photos_dir: "{{ data_dir }}/photos"
+documents_dir: "{{ data_dir }}/documents"
+
+# Shared admin identity for panel apps (Pelican, AdventureLog, Paperless).
+admin_email: admin@example.com
+
+# 'render' group GID inside the Debian guest (owns /dev/dri/renderD128)
+igpu_render_gid: 991
+
+# Project Zomboid through frps: game traffic and Steam query.
+frp_zomboid:
+  game_port: 16261
+  steam_port: 16262
+
+backup:
+  # Weekly backup of app data to the backup LXC SSD.
+  targets:
+    - /opt/docker
+  schedule:
+    hour: "3"
+    weekday: "1"
+  retention:
+    keep_weekly: 4
+    keep_monthly: 12
+  # Cold backup: stop running containers while files are read.
+  stop_docker: true
+
+  # Second, independent Restic repository on the home PC's 4 TB HDD.
+  pc:
+    enabled: true
+    host: 192.168.1.68
+    user: admin
+    port: 22
+    # Verified SSH host key of the PC (not a personal client key).
+    host_key: "ssh-ed25519 REPLACE_WITH_VERIFIED_HOST_PUBLIC_KEY"
+    # The HDD is mounted on demand over SSH; UUID is stable across /dev/sd*.
+    mount_uuid: "0000-0000"
+    mount_point: "/run/media/admin/HDD 4 TB"
+    repository_path: "/run/media/admin/HDD 4 TB/backups/home-vm"
+    targets:
+      - /opt/docker
+      - "{{ photos_dir }}"
+    # Retry daily until a backup succeeds, then wait seven full days.
+    retry_hours: "8,12,16,20,23"
+
+docker_apps_enabled:
+  - recutask
+  - adventurelog
+  - paperless
+  - syncthing
+  - adguardhome
+  - homepage
+  - immich
+  - vaultwarden
+  - filebrowser
+  - dockhand
+  - pelican
+
+docker_apps_removed: []

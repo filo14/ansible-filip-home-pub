@@ -1,0 +1,86 @@
+- name: Manage PVE Containers
+  hosts: pve
+  roles:
+    - pve
+  tags: pve
+
+- name: Set up Caddy reverse proxy
+  hosts: caddy
+  roles:
+    - caddy
+  tags: caddy
+
+- name: Set up VMs
+  hosts: vms
+  roles:
+    - common
+  tags: common
+
+- name: Set up data storage
+  hosts: docker_hosts
+  roles:
+    - storage
+  tags: storage
+
+- name: Set up Docker apps
+  hosts: docker_hosts
+  roles:
+    - docker
+  tags: docker
+
+- name: Set up Pelican Panel and Wings
+  hosts: docker_hosts
+  roles:
+    - pelican
+  tags: pelican
+
+- name: Set up frp server on VPS
+  hosts: frp_servers
+  roles:
+    - frps
+  tags: frp
+
+- name: Set up frp client on game host
+  hosts: frp_clients
+  roles:
+    - frpc
+  tags: frp
+
+- name: Set up Tailscale on VPS and home-vm
+  hosts: tailscale_nodes
+  roles:
+    - tailscale
+  tags: tailscale
+
+- name: Set up Caddy reverse proxy on VPS
+  hosts: public_proxy
+  roles:
+    - vps_caddy
+  tags: vps_caddy
+
+- name: Configure firewall on VPS
+  hosts: public_proxy
+  roles:
+    - ufw
+  tags: firewall
+
+- name: Set up fail2ban on VPS
+  hosts: public_proxy
+  roles:
+    - fail2ban
+  tags:
+    - fail2ban
+    - security
+
+- name: Setup Backup Infrastructure
+  hosts: backup
+  roles:
+    - backup_server
+    - backup_syncthing
+  tags: backup
+
+- name: Setup Backup Clients
+  hosts: backup_clients
+  roles:
+    - backup_client
+  tags: backup

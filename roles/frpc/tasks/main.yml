@@ -1,0 +1,61 @@
+- name: Ensure frp directories exist
+  ansible.builtin.file:
+    path: /etc/frp
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+
+- name: Download frp archive
+  ansible.builtin.get_url:
+    url: "https://github.com/fatedier/frp/releases/download/v{{ frp_version }}/frp_{{ frp_version }}_linux_amd64.tar.gz"
+    dest: "/tmp/frp_{{ frp_version }}_linux_amd64.tar.gz"
+    mode: '0644'
+    force: false
+  become: true
+
+- name: Extract frp archive
+  ansible.builtin.unarchive:
+    src: "/tmp/frp_{{ frp_version }}_linux_amd64.tar.gz"
+    dest: /opt
+    remote_src: true
+    creates: "/opt/frp_{{ frp_version }}_linux_amd64/frpc"
+  become: true
+
+- name: Install frpc binary
+  ansible.builtin.copy:
+    src: "/opt/frp_{{ frp_version }}_linux_amd64/frpc"
+    dest: /usr/local/bin/frpc
+    mode: '0755'
+    remote_src: true
+  become: true
+  notify: Restart frpc
+
+- name: Deploy frpc configuration
+  ansible.builtin.template:
+    src: frpc.toml.j2
+    dest: /etc/frp/frpc.toml
+    owner: root
+    group: root
+    mode: '0640'
+  become: true
+  notify: Restart frpc
+
+- name: Deploy frpc systemd unit
+  ansible.builtin.template:
+    src: frpc.service.j2
+    dest: /etc/systemd/system/frpc.service
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+  notify: Restart frpc
+
+- name: Enable and start frpc
+  ansible.builtin.systemd:
+    name: frpc
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true

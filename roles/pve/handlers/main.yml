@@ -1,0 +1,13 @@
+- name: Restart VMs
+  community.proxmox.proxmox_kvm:
+    api_host: "{{ ansible_host }}"
+    # --- Stored in vault
+    api_user: "{{ proxmox_api_user }}"
+    api_token_id: "{{ proxmox_api_id }}"
+    api_token_secret: "{{ proxmox_api_token }}"
+    # ---
+
+    vmid: "{{ item.value.id }}"
+    node: "{{ inventory_hostname }}"
+    state: restarted
+  loop: "{{ vms | dict2items | default([]) }}"

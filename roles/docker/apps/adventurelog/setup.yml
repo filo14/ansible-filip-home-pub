@@ -1,0 +1,37 @@
+- name: Validate AdventureLog secrets
+  ansible.builtin.assert:
+    that:
+      - adventurelog_db_password | default('') | length >= 16
+      - adventurelog_secret_key | default('') | length >= 50
+      - adventurelog_admin_password | default('') | length >= 16
+    fail_msg: Set AdventureLog secrets in host_vars/home-vm/vault.yml.
+  no_log: true
+
+- name: Ensure AdventureLog database directory exists
+  ansible.builtin.file:
+    path: /opt/docker/adventurelog/postgres
+    state: directory
+    owner: '999'
+    group: '999'
+    mode: '0700'
+  become: true
+
+- name: Ensure AdventureLog media directory exists
+  ansible.builtin.file:
+    path: /opt/docker/adventurelog/media
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Deploy AdventureLog environment file
+  ansible.builtin.template:
+    src: templates/adventurelog.env.j2
+    dest: /opt/docker/adventurelog/.env
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0600'
+  become: true
+  no_log: true
+  diff: false

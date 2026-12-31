@@ -1,0 +1,15 @@
+- name: Create restic repository directory
+  ansible.builtin.file:
+    path: /mnt/backup/restic-repo
+    state: directory
+    owner: "{{ default_user }}"
+    group: "{{ default_user }}"
+    mode: '0700'
+  become: true
+
+- name: Install Restic
+  ansible.builtin.apt:
+    name: restic
+    state: present
+    update_cache: true
+  become: true

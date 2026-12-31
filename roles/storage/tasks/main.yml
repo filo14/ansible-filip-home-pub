@@ -1,0 +1,61 @@
+# Prepares the passed-through data disk and mounts it at {{ data_dir }}.
+# Expects a single block device larger than 1 TB (the 5 TB HDD attached as scsi1).
+
+- name: Find the data disk (a block device larger than 1 TB)
+  ansible.builtin.set_fact:
+    storage_data_disk_device: "/dev/{{ item.key }}"
+  loop: "{{ ansible_devices | dict2items | default([]) }}"
+  when:
+    - item.value.size is defined
+    - "'TB' in item.value.size"
+
+- name: Fail if the data disk is missing
+  ansible.builtin.fail:
+    msg: >-
+      No block device larger than 1 TB was found on {{ inventory_hostname }}.
+      Attach the 5 TB disk to home-vm on the Proxmox host first:
+        qm set 201 -scsi1 /dev/disk/by-id/usb-Example_Disk_Serial
+  when: storage_data_disk_device is not defined
+
+- name: Read data disk UUID
+  ansible.builtin.command: "blkid -s UUID -o value {{ storage_data_disk_device }}"
+  register: storage_data_disk_uuid
+  changed_when: false
+  become: true
+
+- name: Ensure data mount point exists
+  ansible.builtin.file:
+    path: "{{ data_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Mount the data disk at {{ data_dir }}
+  ansible.posix.mount:
+    path: "{{ data_dir }}"
+    src: "UUID={{ storage_data_disk_uuid.stdout }}"
+    fstype: ext4
+    opts: defaults,noatime
+    state: mounted
+  become: true
+
+- name: Make mounted data directory writable by the service user
+  ansible.builtin.file:
+    path: "{{ data_dir }}"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Create data subdirectories
+  ansible.builtin.file:
+    path: "{{ data_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  loop:
+    - photos
+    - documents
+  become: true

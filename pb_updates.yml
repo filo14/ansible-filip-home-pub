@@ -1,0 +1,54 @@
+---
+- name: Update Proxmox Host
+  hosts: proxmox_nodes
+  become: true
+  serial: 1
+  tasks:
+    - name: Update Proxmox Host
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      tags: update_pve
+
+- name: Update Containers
+  hosts: containers
+  become: true
+  serial: 1
+  tasks:
+    - name: Update LXC Containers
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      tags: update_lxc
+
+- name: Update VMs
+  hosts: vms
+  become: true
+  serial: 1
+  tasks:
+    - name: Update Virtual Machines
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      tags: update_vms
+
+    - name: Cleanup unused Docker data
+      ansible.builtin.command:
+        cmd: "docker system prune -af --volumes"
+      changed_when: false
+      tags: docker_cleanup
+
+- name: Update VPS
+  hosts: public_proxy
+  become: true
+  serial: 1
+  tasks:
+    - name: Update VPS
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      tags: update_vps

@@ -1,0 +1,33 @@
+# Managed by Ansible (roles/caddy).
+
+{
+    local_certs
+}
+
+pve.{{ services_domain }} {
+    reverse_proxy {{ hostvars['pve']['ansible_host'] }}:{{ pve_port }} {
+        transport http {
+            tls_insecure_skip_verify
+        }
+    }
+}
+
+{% for name, config in hostvars['home-vm']['docker_apps'].items() %}
+{{ name }}.{{ services_domain }} {
+{% if config.backend_vmport is defined %}
+    @backend path {{ config.backend_paths | join(' ') }}
+    handle @backend {
+        reverse_proxy {{ hostvars['home-vm']['ansible_host'] }}:{{ config.backend_vmport }}
+    }
+    handle {
+        reverse_proxy {{ hostvars['home-vm']['ansible_host'] }}:{{ config.vmport }}
+    }
+{% else %}
+    reverse_proxy {{ hostvars['home-vm']['ansible_host'] }}:{{ config.vmport }}
+{% endif %}
+}
+{% endfor %}
+
+wings.{{ services_domain }} {
+    reverse_proxy {{ hostvars['home-vm']['ansible_host'] }}:{{ pelican_wings_daemon_listen }}
+}

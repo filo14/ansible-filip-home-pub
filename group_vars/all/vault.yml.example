@@ -1,0 +1,11 @@
+---
+# Copy this file to group_vars/all/vault.yml and encrypt it:
+#   ansible-vault encrypt group_vars/all/vault.yml
+# Real vault files are git-ignored.
+
+proxmox_api_user: "root@pam"
+proxmox_api_id: "ansible"
+proxmox_api_token: "REPLACE_WITH_PROXMOX_API_TOKEN"
+default_password: "REPLACE_WITH_DEFAULT_USER_PASSWORD"
+frp_auth_token: "REPLACE_WITH_FRP_AUTH_TOKEN"
+tailscale_auth_key: "REPLACE_WITH_TAILSCALE_AUTH_KEY"

@@ -1,0 +1,23 @@
+- name: Create Homepage configuration directory
+  ansible.builtin.file:
+    path: "/opt/docker/homepage/config"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Copy Homepage configuration files
+  ansible.builtin.template:
+    src: "templates/{{ label }}.yml.j2"
+    dest: "/opt/docker/homepage/config/{{ label }}.yaml"
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0600'
+  loop:
+    - services
+    - widgets
+    - bookmarks
+  loop_control:
+    loop_var: label
+  become: true

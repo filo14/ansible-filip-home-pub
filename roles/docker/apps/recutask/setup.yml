@@ -1,0 +1,86 @@
+- name: Read the VM Tailscale IPv4 address
+  ansible.builtin.command: tailscale ip -4
+  register: recutask_tailnet_ip
+  changed_when: false
+  check_mode: false
+
+- name: Resolve the VPS Tailscale IPv4 address
+  ansible.builtin.command:
+    argv:
+      - getent
+      - ahostsv4
+      - "{{ hostvars['vps']['ansible_host'] }}"
+  register: recutask_vps_address
+  changed_when: false
+  check_mode: false
+
+- name: Require Tailscale addresses for the private Recutask backend
+  ansible.builtin.assert:
+    that:
+      - recutask_tailnet_ip.stdout | trim is match('^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+$')
+      - recutask_vps_address.stdout.split()[0] is match('^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+$')
+    fail_msg: Recutask requires home-vm and the VPS to be connected to Tailscale with MagicDNS working.
+
+- name: Create Recutask checkout directory on the controller
+  ansible.builtin.file:
+    path: "{{ docker_apps.recutask.source_dir }}"
+    state: directory
+    mode: '0750'
+  delegate_to: localhost
+  become: false
+
+- name: Fetch and archive Recutask on the controller
+  ansible.builtin.git:
+    repo: "{{ docker_apps.recutask.repo }}"
+    dest: "{{ docker_apps.recutask.source_dir }}"
+    version: "{{ docker_apps.recutask.version }}"
+    archive: "{{ docker_apps.recutask.source_dir }}.tar"
+    update: true
+    force: true
+    ssh_opts: -o BatchMode=yes
+  register: recutask_checkout
+  delegate_to: localhost
+  become: false
+
+- name: Check deployed Recutask revision
+  ansible.builtin.stat:
+    path: "/opt/docker/recutask/source/.revision-{{ recutask_checkout.after }}"
+  register: recutask_deployed_revision
+  become: true
+
+- name: Remove outdated Recutask source
+  ansible.builtin.file:
+    path: /opt/docker/recutask/source
+    state: absent
+  when: not recutask_deployed_revision.stat.exists
+  become: true
+
+- name: Create Recutask source and data directories
+  ansible.builtin.file:
+    path: "/opt/docker/recutask/{{ item }}"
+    state: directory
+    owner: '1000'
+    group: '1000'
+    mode: "{{ '0700' if item == 'data' else '0750' }}"
+  loop:
+    - source
+    - data
+  become: true
+
+- name: Copy and extract Recutask source on the VM
+  ansible.builtin.unarchive:
+    src: "{{ docker_apps.recutask.source_dir }}.tar"
+    dest: /opt/docker/recutask/source/
+    owner: '1000'
+    group: '1000'
+  when: not recutask_deployed_revision.stat.exists
+  become: true
+
+- name: Record deployed Recutask source revision
+  ansible.builtin.copy:
+    content: "{{ recutask_checkout.after }}\n"
+    dest: "/opt/docker/recutask/source/.revision-{{ recutask_checkout.after }}"
+    owner: '1000'
+    group: '1000'
+    mode: '0644'
+  become: true

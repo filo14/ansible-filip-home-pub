@@ -1,0 +1,87 @@
+- name: Configure hostname from inventory
+  become: true
+  tags: hostname
+  block:
+    - name: Check for cloud-init configuration directory
+      ansible.builtin.stat:
+        path: /etc/cloud/cloud.cfg.d
+      register: common_cloud_init_directory
+
+    - name: Keep cloud-init from reverting the managed hostname and hosts file
+      ansible.builtin.copy:
+        dest: /etc/cloud/cloud.cfg.d/99-ansible-hostname.cfg
+        content: |
+          # Managed by Ansible; hostname and /etc/hosts are configured below.
+          preserve_hostname: true
+          manage_etc_hosts: false
+        owner: root
+        group: root
+        mode: '0644'
+      when: common_cloud_init_directory.stat.isdir | default(false)
+
+    - name: Set guest hostname
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+
+    - name: Resolve guest hostname locally
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1\s+'
+        line: "127.0.1.1 {{ inventory_hostname }}"
+        owner: root
+        group: root
+        mode: '0644'
+        create: true
+
+- name: Configure root login via SSH
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: ^PermitRootLogin
+    line: "PermitRootLogin no"
+  notify: Reload ssh
+  become: true
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    update_cache: true
+  loop: "{{ base_packages }}"
+  become: true
+
+- name: Ensure keyring directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Download GPG key
+  ansible.builtin.get_url:
+    url: "{{ item.value.gpg_key }}"
+    dest: "{{ item.value.keyring }}"
+    mode: '0644'
+  loop: "{{ custom_repositories | dict2items | default([]) }}"
+  become: true
+
+- name: Add APT repository
+  ansible.builtin.deb822_repository:
+    name: "{{ item.key }}"
+    types: [deb]
+    uris: "{{ item.value.uris }}"
+    suites: "{{ item.value.suites }}"
+    components: "{{ item.value.components | default(['main']) }}"
+    signed_by: "{{ item.value.keyring | default(omit) }}"
+    enabled: true
+    state: present
+  loop: "{{ custom_repositories | dict2items | default([]) }}"
+  become: true
+
+- name: Install functional packages
+  when: functional_packages is defined
+  ansible.builtin.apt:
+    name: "{{ item }}"
+    state: present
+    update_cache: true
+  loop: "{{ functional_packages }}"
+  become: true

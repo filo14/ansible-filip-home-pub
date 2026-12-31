@@ -1,0 +1,14 @@
+services:
+  adguardhome:
+    image: adguard/adguardhome
+    container_name: adguardhome
+    env_file: .env
+    ports:
+      - "53:53/tcp" # DNS 
+      - "53:53/udp" # DNS
+      - "{{ docker_apps.adguardhome.vmport }}:80" # Admin Dashboard
+      - "{{ docker_apps.adguardhome.vmport + 1 }}:3000" # Admin Panel
+    volumes:
+      - ./work:/opt/adguardhome/work
+      - ./conf:/opt/adguardhome/conf
+    restart: unless-stopped

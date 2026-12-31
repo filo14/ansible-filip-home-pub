@@ -1,0 +1,30 @@
+---
+# Copy this file to host_vars/home-vm/vault.yml and encrypt it:
+#   ansible-vault encrypt host_vars/home-vm/vault.yml
+# Real vault files are git-ignored.
+
+# Restic repository password (use the same value in both repositories).
+restic_password: "REPLACE_WITH_RESTIC_PASSWORD"
+
+# AdventureLog
+adventurelog_db_password: "REPLACE_WITH_ADVENTURELOG_DB_PASSWORD"
+adventurelog_secret_key: "REPLACE_WITH_ADVENTURELOG_SECRET_KEY"
+adventurelog_admin_password: "REPLACE_WITH_ADVENTURELOG_ADMIN_PASSWORD"
+
+# Paperless-ngx
+paperless_db_password: "REPLACE_WITH_PAPERLESS_DB_PASSWORD"
+paperless_secret_key: "REPLACE_WITH_PAPERLESS_SECRET_KEY"
+paperless_admin_password: "REPLACE_WITH_PAPERLESS_ADMIN_PASSWORD"
+
+# Immich
+immich_db_password: "REPLACE_WITH_IMMICH_DB_PASSWORD"
+
+# Pelican Panel / Wings
+pelican_db_password: "REPLACE_WITH_PELICAN_DB_PASSWORD"
+pelican_db_root_password: "REPLACE_WITH_PELICAN_DB_ROOT_PASSWORD"
+pelican_redis_password: "REPLACE_WITH_PELICAN_REDIS_PASSWORD"
+pelican_app_key: "REPLACE_WITH_PELICAN_APP_KEY"
+pelican_admin_password: "REPLACE_WITH_PELICAN_ADMIN_PASSWORD"
+
+# File Browser
+filebrowser_admin_password: "REPLACE_WITH_FILEBROWSER_ADMIN_PASSWORD"

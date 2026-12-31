@@ -1,0 +1,26 @@
+- name: Ensure FileBrowser data directory exists
+  ansible.builtin.file:
+    path: "/opt/docker/filebrowser/data"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Ensure FileBrowser config directory exists
+  ansible.builtin.file:
+    path: "/opt/docker/filebrowser/config"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Deploy FileBrowser config
+  ansible.builtin.template:
+    src: "templates/config.yaml.j2"
+    dest: "/opt/docker/filebrowser/config/config.yaml"
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0600'
+  become: true

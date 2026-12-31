@@ -1,0 +1,66 @@
+# Based on the upstream PostgreSQL Compose stack. All storage is bind-mounted.
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    container_name: paperless_redis
+    restart: unless-stopped
+    volumes:
+      - ./redis:/data
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db:
+    image: docker.io/library/postgres:18
+    container_name: paperless_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: {{ docker_apps.paperless.db_name | to_json }}
+      POSTGRES_USER: {{ docker_apps.paperless.db_user | to_json }}
+      POSTGRES_PASSWORD: "${PAPERLESS_DBPASS:?Set PAPERLESS_DBPASS in .env}"
+    volumes:
+      # PostgreSQL 18+ uses a versioned PGDATA below /var/lib/postgresql.
+      - ./postgres:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: paperless
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+    ports:
+      - "{{ docker_apps.paperless.vmport }}:8000"
+    env_file: .env
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBNAME: {{ docker_apps.paperless.db_name | to_json }}
+      PAPERLESS_DBUSER: {{ docker_apps.paperless.db_user | to_json }}
+      USERMAP_UID: "{{ default_user_id }}"
+      USERMAP_GID: "{{ default_group_id }}"
+    volumes:
+      - ./data:/usr/src/paperless/data
+      - ./media:/usr/src/paperless/media
+      # Only this dedicated inbox is consumed; existing /data/documents is untouched.
+      - ./consume:/usr/src/paperless/consume
+      - ./export:/usr/src/paperless/export
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:8000/]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s

@@ -1,0 +1,19 @@
+serverAddr = "{{ frp_server_addr }}"
+serverPort = {{ frp_bind_port }}
+
+auth.method = "token"
+auth.token = "{{ frp_auth_token }}"
+
+[[proxies]]
+name = "zomboid-game"
+type = "udp"
+localIP = "127.0.0.1"
+localPort = {{ frp_zomboid.game_port }}
+remotePort = {{ frp_zomboid.game_port }}
+
+[[proxies]]
+name = "zomboid-steam"
+type = "udp"
+localIP = "127.0.0.1"
+localPort = {{ frp_zomboid.steam_port }}
+remotePort = {{ frp_zomboid.steam_port }}

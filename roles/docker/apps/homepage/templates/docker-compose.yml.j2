@@ -1,0 +1,13 @@
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    env_file: .env
+    environment:
+      - "HOMEPAGE_ALLOWED_HOSTS={{ ansible_host }}:{{ docker_apps.homepage.vmport }},homepage.{{ services_domain }}"
+    volumes:
+      - ./config:/app/config
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "{{ docker_apps.homepage.vmport }}:3000" # Homepage Port
+    restart: unless-stopped

@@ -1,0 +1,12 @@
+# Caddy-on-VPS defaults.
+#
+# public_domain and tailscale_home_vm_name are site-wide and defined in
+# group_vars/all/all.yml (they must be set before this role runs).
+
+# Docker apps exposed publicly through the VPS Caddy. Keep this list minimal
+# for security; add names one at a time as needed. Each name must be a key in
+# home-vm's enabled apps (group_vars/docker_hosts.yml).
+vps_caddy_apps:
+  - immich
+  - filebrowser
+  - recutask

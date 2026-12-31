@@ -1,0 +1,8 @@
+- name: Copy environment file
+  ansible.builtin.template:
+    src: "templates/immich.env.j2"
+    dest: "/opt/docker/immich/.env"
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0644'
+  become: true

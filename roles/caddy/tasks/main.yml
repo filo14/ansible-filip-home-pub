@@ -1,0 +1,83 @@
+- name: Install Caddy repository prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - gnupg2
+      - curl
+    state: present
+    update_cache: true
+  become: true
+
+- name: Add Caddy APT repository
+  ansible.builtin.deb822_repository:
+    name: caddy
+    types: [deb]
+    uris: "https://dl.cloudsmith.io/public/caddy/stable/deb/debian"
+    suites: ["any-version"]
+    components: [main]
+    signed_by: "https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
+    state: present
+    enabled: true
+  become: true
+
+- name: Install Caddy
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+    update_cache: true
+  become: true
+
+- name: Deploy Caddyfile
+  ansible.builtin.template:
+    src: templates/Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: caddy
+    group: caddy
+    mode: '0644'
+  become: true
+  notify: Reload Caddy
+
+- name: Enable and start Caddy
+  ansible.builtin.systemd:
+    name: caddy
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
+
+- name: Flush handlers so Caddy reloads the new Caddyfile
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure Caddy local CA exists  # noqa command-instead-of-module
+  ansible.builtin.command:
+    cmd: >-
+      curl -sk --resolve "pve.{{ services_domain }}:443:127.0.0.1"
+      "https://pve.{{ services_domain }}/" -o /dev/null
+  changed_when: false
+  failed_when: false
+
+- name: Read Caddy local CA root certificate
+  ansible.builtin.slurp:
+    src: "{{ caddy_local_ca_path }}"
+  become: true
+  register: caddy_local_ca_root
+
+- name: Ensure Caddy CA directory exists on home-vm
+  ansible.builtin.file:
+    path: /opt/docker/caddy-local
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  delegate_to: home-vm
+  become: true
+
+- name: Distribute Caddy local CA to home-vm
+  ansible.builtin.copy:
+    content: "{{ caddy_local_ca_root.content | b64decode }}"
+    dest: /opt/docker/caddy-local/root.crt
+    owner: root
+    group: root
+    mode: '0644'
+  delegate_to: home-vm
+  become: true

@@ -1,0 +1,15 @@
+# Tailscale role defaults.
+#
+# tailscale_auth_key is a secret and lives in group_vars/all/vault.yml.
+# Create a *reusable* (non-ephemeral) key at:
+#   https://login.tailscale.com/admin/settings/keys
+
+tailscale_hostname: "{{ inventory_hostname }}"
+
+# Whether to accept subnet routes advertised by other nodes on the tailnet.
+tailscale_accept_routes: false
+
+# Subnet routes to advertise from this node, e.g. ["192.168.1.0/24"].
+# Advertise the home LAN from home-vm if the VPS needs to reach non-Tailscale
+# LAN hosts (Proxmox, the caddy LXC, etc.) through the tunnel.
+tailscale_advertise_routes: []

@@ -1,0 +1,18 @@
+# Site-wide settings shared by multiple hosts.
+local_gateway: 192.168.1.1
+pve_port: "8006"
+default_user: admin
+default_user_id: 1000
+default_group_id: 1000
+
+services_domain: services.home.arpa
+
+public_domain: example.duckdns.org
+tailscale_home_vm_name: "home-vm.example-tailnet.ts.net"
+caddy_vps_admin_email: admin@services.home.arpa
+
+pelican_wings_daemon_listen: 8082
+
+frp_version: "0.71.0"
+frp_bind_port: 7000
+frp_server_addr: "203.0.113.10"

@@ -1,0 +1,120 @@
+- name: Install Restic
+  ansible.builtin.apt:
+    name: restic
+    state: present
+    update_cache: true
+  become: true
+
+- name: Install Cron
+  ansible.builtin.apt:
+    name: cron
+    state: present
+    update_cache: true
+  become: true
+
+- name: Ensure SSH key for root exists
+  community.crypto.openssh_keypair:
+    path: /root/.ssh/id_rsa
+    type: ed25519
+  become: true
+  register: backup_client_vm_ssh_key
+
+- name: Trust Backup Container
+  ansible.builtin.shell:
+    cmd: "ssh-keyscan -H {{ hostvars['backup']['ansible_host'] }} >> /root/.ssh/known_hosts"
+  become: true
+  changed_when: false
+
+- name: Push Key to Backup Container
+  ansible.posix.authorized_key:
+    user: "{{ default_user }}"
+    key: "{{ backup_client_vm_ssh_key.public_key }}"
+  delegate_to: "{{ hostvars['backup']['ansible_host'] }}"
+  remote_user: "{{ default_user }}"
+
+- name: Validate optional PC backup settings
+  ansible.builtin.assert:
+    that:
+      - backup.pc.host | default('') | length > 0
+      - backup.pc.host_key | default('') | length > 0
+      - backup.pc.repository_path is match('^/')
+      - (backup.pc.mount_point | default('') | length == 0) or backup.pc.repository_path.startswith(backup.pc.mount_point)
+      - backup.pc.mount_uuid | default('') is match('^[A-Za-z0-9-]*$')
+      - (backup.pc.mount_uuid | default('') | length == 0) or (backup.pc.mount_point | default('') is match('^/'))
+      - backup.pc.targets | length > 0
+    fail_msg: >-
+      Fill in the PC connection settings and verified host key before enabling PC
+      backups. The repository path must live on the backup disk
+      (backup.pc.mount_point). Automatic mounting requires a filesystem UUID and
+      an absolute mount point.
+  when: backup.pc.enabled | default(false)
+
+- name: Configure PC SSH connection
+  ansible.builtin.blockinfile:
+    path: /root/.ssh/config
+    create: true
+    mode: '0600'
+    insertbefore: BOF
+    marker: '# {mark} ANSIBLE PC BACKUP'
+    block: |
+      Host home-backup-pc
+        HostName {{ backup.pc.host }}
+        User {{ backup.pc.user }}
+        Port {{ backup.pc.port }}
+        IdentityFile /root/.ssh/id_rsa
+        IdentitiesOnly yes
+        BatchMode yes
+        StrictHostKeyChecking yes
+        ConnectTimeout 10
+        ServerAliveInterval 15
+        ServerAliveCountMax 2
+  become: true
+  when: backup.pc.enabled | default(false)
+
+- name: Trust verified PC host key without requiring the PC to be online
+  ansible.builtin.known_hosts:
+    path: /root/.ssh/known_hosts
+    name: "{{ backup.pc.host if backup.pc.port | int == 22 else '[' ~ backup.pc.host ~ ']:' ~ backup.pc.port }}"
+    key: "{{ backup.pc.host if backup.pc.port | int == 22 else '[' ~ backup.pc.host ~ ']:' ~ backup.pc.port }} {{ backup.pc.host_key }}"
+  become: true
+  when: backup.pc.enabled | default(false)
+
+- name: Show public key to authorize on the PC
+  ansible.builtin.debug:
+    msg: "Add this key to {{ backup.pc.user }}'s authorized_keys on the PC: {{ backup_client_vm_ssh_key.public_key }}"
+  when: backup.pc.enabled | default(false)
+
+- name: Schedule independent PC backup retries
+  ansible.builtin.cron:
+    name: PC Restic Backup
+    hour: "{{ backup.pc.retry_hours | default('8,12,16,20,23') }}"
+    minute: '17'
+    job: /usr/local/bin/backup.sh pc >> /var/log/backup-pc.log 2>&1
+    state: "{{ 'present' if backup.pc.enabled | default(false) else 'absent' }}"
+  become: true
+
+- name: Deploy the Backup Script
+  ansible.builtin.template:
+    src: templates/backup.sh.j2
+    dest: /usr/local/bin/backup.sh
+    mode: '0700'
+  become: true
+
+- name: Initialize Restic Repo
+  ansible.builtin.command:
+    cmd: "restic -r sftp:{{ default_user }}@{{ hostvars['backup']['ansible_host'] }}:/mnt/backup/restic-repo init"
+  environment:
+    RESTIC_PASSWORD: "{{ restic_password }}"
+  become: true
+  register: backup_client_init_res
+  changed_when: "backup_client_init_res.rc == 0"
+  failed_when: "backup_client_init_res.rc != 0 and 'config file already exists' not in backup_client_init_res.stderr"
+
+- name: Setup Cron Job
+  ansible.builtin.cron:
+    name: "Weekly Restic Backup"
+    weekday: "{{ backup.schedule.weekday | default('1') }}"
+    hour: "{{ backup.schedule.hour | default('3') }}"
+    minute: "{{ 59 | random(seed=inventory_hostname) }}"
+    job: "/usr/local/bin/backup.sh > /var/log/backup.log 2>&1"
+  become: true

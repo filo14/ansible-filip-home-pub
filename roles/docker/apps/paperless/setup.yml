@@ -1,0 +1,45 @@
+- name: Validate Paperless secrets
+  ansible.builtin.assert:
+    that:
+      - paperless_db_password | default('') | length >= 16
+      - paperless_secret_key | default('') | length >= 50
+      - paperless_admin_password | default('') | length >= 16
+    fail_msg: Set Paperless secrets in host_vars/home-vm/vault.yml.
+  no_log: true
+
+- name: Ensure Paperless application directories exist
+  ansible.builtin.file:
+    path: "/opt/docker/paperless/{{ item }}"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0750'
+  loop:
+    - data
+    - media
+    - consume
+    - export
+  become: true
+
+- name: Ensure Paperless database and broker directories exist
+  ansible.builtin.file:
+    path: "/opt/docker/paperless/{{ item }}"
+    state: directory
+    owner: '999'
+    group: '999'
+    mode: '0700'
+  loop:
+    - postgres
+    - redis
+  become: true
+
+- name: Deploy Paperless environment file
+  ansible.builtin.template:
+    src: templates/paperless.env.j2
+    dest: /opt/docker/paperless/.env
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0600'
+  become: true
+  no_log: true
+  diff: false

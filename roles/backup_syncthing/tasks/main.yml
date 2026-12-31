@@ -1,0 +1,42 @@
+# Runs a headless Syncthing instance on the backup LXC that mirrors the
+# encrypted Restic repository (/mnt/backup/restic-repo) to the home PC.
+# GUI is bound to localhost only; configure via SSH tunnel.
+
+- name: Install Syncthing
+  ansible.builtin.apt:
+    name: syncthing
+    state: present
+    update_cache: true
+  become: true
+
+- name: Ensure Syncthing config directory exists
+  ansible.builtin.file:
+    path: "/home/{{ default_user }}/.config/syncthing"
+    state: directory
+    owner: "{{ default_user }}"
+    group: "{{ default_user }}"
+    mode: '0700'
+  become: true
+
+- name: Generate Syncthing config and keys
+  ansible.builtin.command:
+    cmd: "/usr/bin/syncthing generate --home=/home/{{ default_user }}/.config/syncthing --no-default-folder"
+    creates: "/home/{{ default_user }}/.config/syncthing/config.xml"
+  become: true
+  become_user: "{{ default_user }}"
+
+- name: Deploy Syncthing systemd service
+  ansible.builtin.template:
+    src: syncthing-backup.service.j2
+    dest: /etc/systemd/system/syncthing-backup.service
+    mode: '0644'
+  become: true
+  notify: Restart syncthing-backup
+
+- name: Enable and start Syncthing
+  ansible.builtin.systemd:
+    name: syncthing-backup
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true

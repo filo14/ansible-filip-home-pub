@@ -1,0 +1,15 @@
+services:
+  syncthing:
+    image: syncthing/syncthing:latest
+    container_name: syncthing
+    user: "{{ default_user_id }}:{{ default_group_id }}"
+    volumes:
+      - ./config:/var/syncthing/config
+      - {{ photos_dir }}:{{ photos_dir }}
+      - {{ documents_dir }}:{{ documents_dir }}
+    ports:
+      - "{{ item.value.vmport }}:8384" # Web UI
+      - "22000:22000/tcp" # Data syncing
+      - "22000:22000/udp" # Data syncing
+      - "21027:21027/udp" # Local discovery
+    restart: unless-stopped

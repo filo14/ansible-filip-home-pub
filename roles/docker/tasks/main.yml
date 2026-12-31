@@ -1,0 +1,129 @@
+- name: Add Docker Module Repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+    signed_by: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
+    suites: ["{{ ansible_facts['distribution_release'] | lower }}"]
+    components: [stable]
+    state: present
+    enabled: true
+  become: true
+
+- name: Install Docker packages
+  ansible.builtin.apt:
+    name: docker-ce,docker-ce-cli,containerd.io,docker-buildx-plugin,docker-compose-plugin
+    state: present
+    update_cache: true
+  become: true
+
+- name: Ensure the docker group exists
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+- name: Add user to the docker group
+  ansible.builtin.user:
+    name: "{{ default_user }}"
+    groups: docker
+    append: true
+  become: true
+
+- name: Reset SSH connection to apply group changes
+  ansible.builtin.meta:
+    reset_connection
+
+- name: Ensure proxy network exists
+  community.docker.docker_network:
+    name: proxy-tier
+    state: present
+  become: true
+
+- name: Create docker directory
+  ansible.builtin.file:
+    path: "/opt/docker"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  become: true
+
+- name: Create config directory for docker apps
+  ansible.builtin.file:
+    path: "/opt/docker/{{ item.key }}"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+  become: true
+
+- name: Create config subdirectories for docker apps
+  ansible.builtin.file:
+    path: "/opt/docker/{{ item.key }}/config"
+    state: directory
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0755'
+  when: item.value.config_dir | default(false)
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+  become: true
+
+- name: Run extra system tasks for docker apps
+  ansible.builtin.include_tasks: "apps/{{ item.key }}/setup.yml"
+  when: item.value.complex_setup | default(false)
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+
+- name: Deploy common environment variables for docker apps
+  ansible.builtin.template:
+    src: "templates/common-env.yml.j2"
+    dest: "/opt/docker/{{ item.key }}/.env"
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0644'
+  when: not item.value.custom_env | default(false)
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+  become: true
+
+- name: Deploy Docker Compose for docker apps
+  ansible.builtin.template:
+    src: "apps/{{ item.key }}/templates/docker-compose.yml.j2"
+    dest: "/opt/docker/{{ item.key }}/docker-compose.yml"
+    owner: "{{ default_user_id }}"
+    group: "{{ default_group_id }}"
+    mode: '0644'
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+  become: true
+
+- name: Remove decommissioned Docker apps
+  when: docker_apps_removed | default([]) | length > 0
+  block:
+    - name: Check for leftover compose files of removed apps
+      ansible.builtin.stat:
+        path: "/opt/docker/{{ item }}/docker-compose.yml"
+      register: docker_removed_app_compose
+      loop: "{{ docker_apps_removed | default([]) }}"
+
+    - name: Stop and remove containers for decommissioned apps
+      community.docker.docker_compose_v2:
+        project_src: "/opt/docker/{{ item.item }}"
+        state: absent
+      loop: "{{ docker_removed_app_compose.results }}"
+      when: item.stat.exists
+      become: true
+
+    - name: Remove config directories for decommissioned apps
+      ansible.builtin.file:
+        path: "/opt/docker/{{ item }}"
+        state: absent
+      loop: "{{ docker_apps_removed | default([]) }}"
+      become: true
+
+- name: Start Docker containers
+  community.docker.docker_compose_v2:
+    project_src: "/opt/docker/{{ item.key }}"
+    state: present
+    recreate: auto
+    build: "{{ item.value.build | default('policy') }}"
+  loop: "{{ docker_apps | dict2items | default([]) }}"
+  become: true

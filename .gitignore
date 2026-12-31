@@ -1,0 +1,7 @@
+galaxy
+venv
+.vault_pass.txt
+/cache/
+
+# Keep real Ansible Vault files out of git (commit *.example templates only).
+vault.yml

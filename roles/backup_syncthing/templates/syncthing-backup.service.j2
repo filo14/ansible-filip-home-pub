@@ -1,0 +1,16 @@
+[Unit]
+Description=Syncthing (mirrors the restic repo to the home PC)
+After=network.target
+
+[Service]
+Type=simple
+User={{ default_user }}
+Group={{ default_user }}
+ExecStart=/usr/bin/syncthing serve --no-browser --no-restart --home=/home/{{ default_user }}/.config/syncthing --gui-address=127.0.0.1:8384
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=3 4
+RestartForceExitStatus=3 4
+
+[Install]
+WantedBy=multi-user.target

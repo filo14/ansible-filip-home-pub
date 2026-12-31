@@ -1,0 +1,133 @@
+# Docker app catalog for hosts in the `docker_hosts` group.
+#
+# This file defines *how* an app is deployed: ports, storage flags, homepage
+# metadata and database details. The host only selects which apps it runs
+# (see `docker_apps_enabled` in host_vars), so adding an app usually means
+# adding an entry here and listing its name on the host.
+#
+# Secrets are referenced from the host vault, never stored here.
+
+# The rendered app dict used by all roles/templates. Keeps the existing
+# `docker_apps.<name>.<setting>` interface while host_vars stays a simple list.
+docker_apps: >-
+  {{ dict(docker_apps_enabled | zip(docker_apps_enabled | map('extract', docker_app_catalog))) }}
+
+docker_app_catalog:
+  recutask:
+    vmport: 8084
+    complex_setup: true
+    custom_env: true
+    # Cached builds leave unchanged containers running and retry failed builds.
+    build: always
+    repo: git@github.com:your-github-user/recutask.git
+    version: main
+    # Dedicated checkout on the controller; never use the development tree.
+    source_dir: "{{ playbook_dir }}/cache/recutask"
+    homepage:
+      category: entertainment
+      icon: mdi-checkbox-marked-outline
+      description: "Personal tasks and daily habits"
+
+  # --- Travel / documents ------------------------------------------------
+  adventurelog:
+    vmport: 8015
+    # The frontend proxies API traffic; these paths go to the backend instead.
+    backend_vmport: 8016
+    backend_paths: ['/media*', '/admin*', '/static*', '/accounts*']
+    complex_setup: true
+    custom_env: true
+    disable_registration: true
+    db: postgres
+    db_name: adventurelog
+    db_user: adventure
+    db_password: "{{ adventurelog_db_password }}"
+    db_container: adventurelog-db
+    homepage:
+      category: entertainment
+      description: "Travel logs and trip planning"
+
+  paperless:
+    vmport: 8072
+    complex_setup: true
+    custom_env: true
+    db: postgres
+    db_name: paperless
+    db_user: paperless
+    db_password: "{{ paperless_db_password }}"
+    db_container: paperless_postgres
+    # OCR defaults: German + English, modest CPU use on this VM.
+    ocr_language: deu+eng
+    task_workers: 1
+    threads_per_worker: 2
+    homepage:
+      category: storage
+      icon: sh-paperless-ngx
+      description: "Document archive and OCR"
+
+  # --- Storage -----------------------------------------------------------
+  syncthing:
+    vmport: 8384
+    config_dir: true
+    homepage:
+      category: storage
+      description: "File Synchronization Service"
+
+  immich:
+    vmport: 8070
+    complex_setup: true
+    custom_env: true
+    db: postgres
+    db_user: postgres
+    db_password: "{{ immich_db_password }}"
+    homepage:
+      category: storage
+      icon: sh-immich
+      description: "Personal Photo Gallery"
+
+  vaultwarden:
+    vmport: 8040
+    homepage:
+      category: storage
+      description: "Personal Password Manager"
+
+  filebrowser:
+    vmport: 8060
+    complex_setup: true
+    homepage:
+      category: storage
+      description: "Web File Manager"
+
+  # --- Infrastructure ---------------------------------------------------
+  adguardhome:
+    vmport: 8080
+    complex_setup: true
+    homepage:
+      category: infrastructure
+      icon: sh-adguard-home
+      description: "Network-wide Ad blocking and DNS"
+
+  homepage:
+    vmport: 8091
+    complex_setup: true
+
+  dockhand:
+    vmport: 8020
+    homepage:
+      category: infrastructure
+      icon: sh-dockhand
+      description: "Docker Container Management"
+
+  pelican:
+    vmport: 8090
+    complex_setup: true
+    custom_env: true
+    db: mariadb
+    db_user: pelican
+    db_password: "{{ pelican_db_password }}"
+    db_root_password: "{{ pelican_db_root_password }}"
+    db_root_user: root
+    db_container: pelican_db
+    homepage:
+      category: infrastructure
+      icon: si-pelican
+      description: "Game Server Panel"

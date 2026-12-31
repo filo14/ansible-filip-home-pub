@@ -1,0 +1,120 @@
+#!/bin/bash
+
+set -euo pipefail
+
+# Serialize primary and PC runs (including database dumps and container stops).
+exec 9>/run/lock/home-backup.lock
+flock -n 9 || exit 0
+
+containers=()
+cleanup() {
+    # Uses ${containers[*]:-} rather than counting elements: the count syntax
+    # starts with a Jinja comment delimiter and would break templating.
+    if [[ -n "${containers[*]:-}" ]]; then
+        docker start "${containers[@]}"
+    fi
+}
+trap cleanup EXIT
+
+# Limit Restic to 1 CPU core to keep things cool
+export GOMAXPROCS=1
+
+export RESTIC_PASSWORD={{ restic_password | quote }}
+export RESTIC_REPOSITORY="sftp:{{ default_user }}@{{ hostvars['backup']['ansible_host'] }}:/mnt/backup/restic-repo"
+targets=({{ backup.targets | map('quote') | join(' ') }})
+pc=false
+{% if backup.pc.enabled | default(false) %}
+pc_mount_point={{ backup.pc.mount_point | default('') | quote }}
+pc_mount_point=${pc_mount_point%/}
+if [[ "${1:-}" == pc ]]; then
+    pc=true
+    export RESTIC_REPOSITORY={{ ('sftp:home-backup-pc:' ~ backup.pc.repository_path) | quote }}
+    targets=({{ backup.pc.targets | map('quote') | join(' ') }})
+    mkdir -p /var/lib/home-backup
+    stamp=/var/lib/home-backup/pc-success
+    # Rolling seven-day interval, not calendar weeks (which can be adjacent).
+    if [[ -f "$stamp" ]] && (( $(date +%s) - $(date -r "$stamp" +%s) < 7 * 24 * 60 * 60 )); then
+        exit 0
+    fi
+    # Offline PCs are expected. Check before dumping DBs or stopping containers.
+    if ! ssh home-backup-pc true; then
+        echo "PC unavailable; retrying at the next scheduled run."
+        exit 0
+    fi
+{% if backup.pc.mount_uuid | default('') | length > 0 %}
+    # Mount on the PC as its SSH user, never on the VM or via interactive sudo.
+    if ! ssh home-backup-pc {{ ('bash -s -- ' ~ (backup.pc.mount_point | quote) ~ ' ' ~ (backup.pc.mount_uuid | quote)) | quote }} <<'PC_MOUNT'
+set -euo pipefail
+mount_point=${1%/}
+uuid=$2
+if ! findmnt --noheadings --mountpoint "$mount_point" >/dev/null; then
+    udisksctl mount --no-user-interaction --block-device "/dev/disk/by-uuid/$uuid"
+fi
+# Require the intended disk at the intended path, including if already mounted.
+[[ "$(findmnt --noheadings --output UUID --mountpoint "$mount_point")" == "$uuid" ]]
+PC_MOUNT
+    then
+        echo "PC backup disk could not be mounted/verified; retrying at the next scheduled run."
+        exit 0
+    fi
+{% elif backup.pc.mount_point | default('') | length > 0 %}
+    # Without a UUID, only check for a manually mounted disk. The path below
+    # would silently land on the PC's root filesystem, so skip until it is.
+    if [[ "$(ssh home-backup-pc {{ ('findmnt -n -o TARGET --target ' ~ (backup.pc.mount_point | quote) ~ ' || true') | quote }})" != "$pc_mount_point" ]]; then
+        echo "Backup disk not mounted at ${pc_mount_point} on the PC; retrying at the next scheduled run."
+        exit 0
+    fi
+{% endif %}
+    # Initialize only a genuinely missing repository, not an unreadable one.
+    if ! ssh home-backup-pc {{ ('test -f ' ~ ((backup.pc.repository_path ~ '/config') | quote)) | quote }}; then
+        restic init
+    fi
+    restic cat config >/dev/null
+fi
+{% endif %}
+
+echo "Starting backup process for {{ inventory_hostname }} at $(date)"
+
+# Handle Database Dumps (Before stopping containers)
+mkdir -p /opt/docker/_db_dumps
+{% for app_name, app_config in docker_apps.items() %}
+{% if app_config.db | default(false) == 'postgres' %}
+echo "Dumping Postgres for {{ app_name }}..."
+docker exec -e {{ ('PGPASSWORD=' ~ app_config.db_password) | quote }} {{ app_config.db_container | default(app_name ~ '_postgres') | quote }} pg_dumpall -U {{ app_config.db_user | default('postgres') | quote }} > /opt/docker/_db_dumps/{{ app_name }}_db.sql
+{% elif app_config.db | default(false) == 'mariadb' or app_config.db | default(false) == 'mysql' %}
+echo "Dumping MariaDB for {{ app_name }}..."
+docker exec -e MYSQL_PWD='{{ app_config.db_root_password | default(app_config.db_password) }}' "{{ app_config.db_container | default(app_name ~ '_db') }}" mariadb-dump -u '{{ app_config.db_root_user | default(app_config.db_user) }}' --all-databases > /opt/docker/_db_dumps/{{ app_name }}_db.sql
+{% endif %}
+{% endfor %}
+
+# Stop containers for a 'Cold' backup of the files
+{% if backup.stop_docker | default(false) %}
+echo "Stopping Docker containers to ensure data consistency..."
+mapfile -t containers < <(docker ps -q)
+if [[ -n "${containers[*]:-}" ]]; then
+    docker stop "${containers[@]}"
+fi
+{% endif %}
+
+# Run Backup
+echo "Running Restic backup for: ${targets[*]}"
+# Keep snapshot identity stable even if the guest's OS hostname changes.
+restic backup "${targets[@]}" --host {{ inventory_hostname | quote }} --tag automated
+
+# A successful backup starts the seven-day cooldown even if pruning later fails.
+if "$pc"; then
+    touch "$stamp"
+fi
+
+# Restart promptly: pruning does not require containers to remain stopped.
+cleanup
+containers=()
+
+# Retention Policy (Pruning)
+echo "Applying retention policy..."
+restic forget --keep-weekly {{ backup.retention.keep_weekly | default(4) }} --keep-monthly {{ backup.retention.keep_monthly | default(12) }} --prune
+
+# Cleanup local dumps
+rm -f /opt/docker/_db_dumps/*.sql
+
+echo "Backup Complete at $(date)"

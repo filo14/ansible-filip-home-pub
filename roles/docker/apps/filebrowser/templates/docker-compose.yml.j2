@@ -1,0 +1,10 @@
+services:
+  filebrowser:
+    image: gtstef/filebrowser:stable
+    container_name: filebrowser
+    restart: unless-stopped
+    ports:
+      - "{{ docker_apps.filebrowser.vmport }}:80"
+    volumes:
+      - {{ data_dir }}:{{ data_dir }}
+      - ./config:/home/filebrowser/data

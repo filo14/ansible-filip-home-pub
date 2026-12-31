@@ -1,0 +1,14 @@
+# UFW firewall (VPS) defaults.
+ufw_ssh_port: 22
+
+# Allow SSH from the public internet. Default false: SSH is only reachable
+# over Tailscale (via the 100.64.0.0/10 rule). Set to true only if you need
+# public SSH access.
+ufw_allow_public_ssh: false
+
+# Tailscale-related allowances:
+#  - direct peer-to-peer WireGuard handshakes (UDP 41641)
+#  - inbound traffic from the tailnet CGNAT range (100.64.0.0/10)
+#    (SSH/services over Tailscale keep working even with default-deny inbound)
+ufw_allow_tailscale_direct: true
+ufw_allow_tailscale_subnet: true

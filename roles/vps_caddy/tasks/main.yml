@@ -1,0 +1,59 @@
+- name: Ensure public reverse proxy variables are set
+  ansible.builtin.assert:
+    that:
+      - public_domain | default('') | length > 0
+      - tailscale_home_vm_name | default('') | length > 0
+    fail_msg: >-
+      Set public_domain (e.g. example.com or a free *.duckdns.org subdomain)
+      and tailscale_home_vm_name (e.g. home-vm.your-tailnet.ts.net) in
+      group_vars/all/all.yml.
+
+- name: Install Caddy repository prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - gnupg2
+      - curl
+    state: present
+    update_cache: true
+  become: true
+
+- name: Add Caddy APT repository
+  ansible.builtin.deb822_repository:
+    name: caddy
+    types: [deb]
+    uris: "https://dl.cloudsmith.io/public/caddy/stable/deb/debian"
+    suites: ["any-version"]
+    components: [main]
+    signed_by: "https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
+    state: present
+    enabled: true
+  become: true
+
+- name: Install Caddy
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+    update_cache: true
+  become: true
+
+- name: Deploy Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: caddy
+    group: caddy
+    mode: '0644'
+  become: true
+  notify: Reload Caddy
+
+- name: Enable and start Caddy
+  ansible.builtin.systemd:
+    name: caddy
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+- name: Flush handlers so Caddy reloads the new Caddyfile
+  ansible.builtin.meta: flush_handlers

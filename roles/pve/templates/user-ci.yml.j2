@@ -1,0 +1,14 @@
+hostname: "{{ item.key }}"
+user: "{{ default_user }}"
+uid: "{{ default_user_id }}"
+gid: "{{ default_group_id }}"
+groups: [sudo]
+password: "{{ default_password }}"
+chpasswd: { expire: False }
+ssh_authorized_keys:
+  - "{{ lookup('file', 'pub_keys/admin@home.pub') }}"
+package_update: true
+packages:
+  - qemu-guest-agent
+runcmd:
+  - systemctl enable --now qemu-guest-agent

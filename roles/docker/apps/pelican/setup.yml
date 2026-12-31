@@ -1,0 +1,33 @@
+- name: Ensure Pelican data directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "82" # www-data inside the php alpine image
+    group: "82"
+    mode: '0750'
+  loop:
+    - /opt/docker/pelican/data
+    - /opt/docker/pelican/logs
+  become: true
+
+- name: Ensure Pelican database and cache directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "999" # mysql/redis inside the official images
+    group: "999"
+    mode: '0750'
+  loop:
+    - /opt/docker/pelican/db
+    - /opt/docker/pelican/redis
+  become: true
+
+- name: Deploy Pelican Panel environment file
+  ansible.builtin.template:
+    src: templates/pelican.env.j2
+    dest: /opt/docker/pelican/data/.env
+    owner: "82" # www-data inside the php alpine image
+    group: "82"
+    mode: '0640'
+    force: false
+  become: true

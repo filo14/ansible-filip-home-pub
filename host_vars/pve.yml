@@ -1,0 +1,49 @@
+required_packages:
+  - python3-proxmoxer
+
+defaults:
+  ostype: debian
+  storage: local-lvm
+  net0: virtio,bridge=vmbr0
+  swap: 0
+  lxc_image: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+
+  # Standard Debian cloud image used to build the VM template (see roles/pve).
+  # 'generic' is the normal Debian cloud image; avoid the minimal
+  # 'genericcloud' variant (better for GPU passthrough guests).
+  # The image is downloaded over SSH onto the PVE host and imported from there
+  # (the PVE download-url API rejects .qcow2 unless the storage supports the
+  # 'import' content type, so we fetch it directly).
+  vm_template_id: 9000
+  vm_template_name: debian-13-template
+  vm_image_url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2
+  vm_image_path: /var/lib/vz/import/debian-13-generic-amd64.qcow2
+
+containers:
+  backup:
+    id: 100
+    ip: 192.168.1.220
+    ram: 1024
+    cores: 1
+    disk_size: 8
+    mount_volumes:
+      - id: mp0
+        storage: ssd-backups
+        size: 100
+        mountpoint: /mnt/backup
+
+  caddy:
+    id: 101
+    ip: 192.168.1.201
+    ram: 512
+    cores: 1
+    disk_size: 8
+
+vms:
+  home-vm:
+    id: 201
+    ip: 192.168.1.246
+    ram: 12000
+    cores: 4
+    disk_size: 120
+    igpu_pci: "0000:00:02.0"   # remove this line to disable iGPU passthrough for this VM

@@ -1,0 +1,4 @@
+# Where the Caddy apt package stores its internally-generated local CA.
+# The local CA root cert is distributed to home-vm so containers can trust
+# certificates signed by Caddy (see roles/caddy/tasks/main.yml).
+caddy_local_ca_path: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt

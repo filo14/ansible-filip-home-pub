@@ -1,0 +1,68 @@
+- Infrastructure 🌐:
+    - FRITZ!Box:
+        icon: fritzbox.png
+        href: https://192.168.1.1
+        ping: https://192.168.1.1
+        widget:
+            type: fritzbox
+            url: https://192.168.1.1
+    - Proxmox VE:
+        icon: proxmox.png
+        href: https://pve.{{ services_domain }}
+        ping: https://pve.{{ services_domain }}
+        widget:
+            type: proxmox
+            url: https://pve.{{ services_domain }}
+            username: "{{ proxmox_api_user }}!{{ proxmox_api_id }}"
+            password: "{{ proxmox_api_token }}"
+            node: pve
+{% for app_name, app_config in docker_apps.items() %}
+{% if app_config.homepage is defined and app_config.homepage.category == 'infrastructure' %}
+    - {{ app_name | replace('_', ' ') | title }}:
+        icon: {{ app_config.homepage.icon | default(app_name | replace('_', '-') ~ '.png') }}
+        href: https://{{ app_name }}.{{ services_domain }}
+        description: {{ app_config.homepage.description | default('') }}
+        ping: https://{{ app_name }}.{{ services_domain }}
+{% endif %}
+{% endfor %}
+
+{% set entertainment_apps = [] %}
+{% for app_name, app_config in docker_apps.items() %}
+{% if app_config.homepage is defined and app_config.homepage.category == 'entertainment' %}
+{% set _ = entertainment_apps.append((app_name, app_config)) %}
+{% endif %}
+{% endfor %}
+{% if entertainment_apps %}
+- Entertainment 🧩:
+{% for app_name, app_config in entertainment_apps %}
+    - {{ app_name | replace('_', ' ') | title }}:
+        icon: {{ app_config.homepage.icon | default(app_name | replace('_', '-') ~ '.png') }}
+        href: https://{{ app_name }}.{{ services_domain }}
+        description: {{ app_config.homepage.description | default('') }}
+        ping: https://{{ app_name }}.{{ services_domain }}
+{% endfor %}
+{% endif %}
+
+{% set storage_apps = [] %}
+{% for app_name, app_config in docker_apps.items() %}
+{% if app_config.homepage is defined and app_config.homepage.category == 'storage' %}
+{% set _ = storage_apps.append((app_name, app_config)) %}
+{% endif %}
+{% endfor %}
+{% if storage_apps %}
+- Storage 💾:
+{% for app_name, app_config in storage_apps %}
+    - {{ app_name | replace('_', ' ') | title }}:
+        icon: {{ app_config.homepage.icon | default(app_name | replace('_', '-') ~ '.png') }}
+        href: https://{{ app_name }}.{{ services_domain }}
+        description: {{ app_config.homepage.description | default('') }}
+        ping: https://{{ app_name }}.{{ services_domain }}
+{% endfor %}
+{% endif %}
+
+- Utilities:
+    - Calendar:
+        widget:
+            type: calendar
+            firstDayOfWeek: 1 # Monday
+            view: monthly

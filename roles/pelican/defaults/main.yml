@@ -1,0 +1,8 @@
+pelican_node_name: "{{ inventory_hostname }}"
+pelican_node_description: "Pelican Wings on pelican"
+pelican_wings_base: /opt/docker/pelican/wings
+pelican_wings_daemon_listen: 8082
+pelican_wings_daemon_connect: 443
+pelican_wings_sftp_port: 2022
+pelican_wings_upload_size: 256
+pelican_wings_download_url: "https://github.com/pelican/wings/releases/latest/download/wings_linux_amd64"
